@@ -1,0 +1,67 @@
+name: Update Currently Bumping Banner
+
+on:
+  schedule:
+    # Roda a cada 5 minutos fora dos horários de pico (:02, :07, :12...)
+    - cron: '2-57/5 * * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'README.md'
+      - 'README.pt-BR.md'
+      - 'scripts/update_bumping.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-bumping-svg
+  cancel-in-progress: false
+
+jobs:
+  update-svg:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate SVG
+        run: python scripts/update_bumping.py
+
+      - name: Commit updated SVG
+        run: |
+          if [ ! -f assets/now-playing.svg ]; then
+            echo "SVG não encontrado."
+            exit 0
+          fi
+
+          cp assets/now-playing.svg /tmp/now-playing.svg
+          git fetch origin main
+          git reset --hard origin/main
+          mkdir -p assets
+          cp /tmp/now-playing.svg assets/now-playing.svg
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/now-playing.svg
+
+          if git diff --staged --quiet; then
+            echo "Nenhuma alteração na faixa."
+            exit 0
+          fi
+
+          LAST_AUTHOR=$(git log -1 --pretty=%an)
+          if [ "$LAST_AUTHOR" = "github-actions[bot]" ]; then
+            git commit --amend --no-edit
+            git push --force-with-lease
+          else
+            git commit -m "chore: update currently bumping"
+            git push
+          fi
